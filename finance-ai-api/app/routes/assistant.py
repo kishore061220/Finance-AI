@@ -39,7 +39,10 @@ _STATUS_MESSAGES = {
         "The assistant is using the built-in engine. Set ASSISTANT_API_KEY to "
         "enable the remote model."
     ),
-    "configured": "The remote model is configured and ready.",
+    "configured": (
+        "The remote model is configured. Its availability will be checked when "
+        "you send a message."
+    ),
     "working": "The remote model answered the last request successfully.",
     "quota_exhausted": "The Gemini daily quota is used up.",
     "unavailable": "The remote model is temporarily unavailable.",

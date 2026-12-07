@@ -12,7 +12,7 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { Alert as RNAlert, RefreshControl, Text, View } from 'react-native';
 
 import {
   Alert as AlertBanner,
@@ -24,6 +24,7 @@ import {
   Input,
   Meter,
   Screen,
+  ScreenHeader,
   Spinner,
   StatusPill,
 } from '../components/ui';
@@ -100,10 +101,10 @@ export default function LoansScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
       }
     >
-      <Text style={type.title}>Loans</Text>
+      <ScreenHeader title="Loans" />
 
       {portfolio.data ? (
         <Card title="Portfolio">
@@ -192,17 +193,38 @@ function LoanDetailPane({
   onChanged: () => void;
 }) {
   const detail = useAsync(() => loanApi.get(loanId), [loanId]);
+  const [deleting, setDeleting] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const remove = useCallback(() => {
-    void loanApi
-      .remove(loanId)
-      .then(() => {
-        onChanged();
-        onClose();
-      })
-      // A refusal here leaves the loan in place; the detail pane still shows it.
-      .catch(() => undefined);
-  }, [loanId, onChanged, onClose]);
+    RNAlert.alert(
+      'Delete loan?',
+      `Delete ${detail.data?.name ?? 'this loan'} and its payment schedule?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            setDeleting(true);
+            setRemoveError(null);
+            void loanApi
+              .remove(loanId)
+              .then(() => {
+                onChanged();
+                onClose();
+              })
+              .catch((cause) => {
+                setRemoveError(
+                  cause instanceof Error ? cause.message : 'Could not delete this loan.',
+                );
+              })
+              .finally(() => setDeleting(false));
+          },
+        },
+      ],
+    );
+  }, [detail.data?.name, loanId, onChanged, onClose]);
 
   if (detail.initial) return <Spinner label="Loading loan" />;
 
@@ -306,7 +328,14 @@ function LoanDetailPane({
 
       <PrepaymentPanel loanId={loanId} principal={detail.data.principal} />
 
-      <Button label="Delete loan" variant="danger" onPress={remove} />
+      {removeError ? <ErrorState message={removeError} showRetry={false} /> : null}
+      <Button
+        label="Delete loan"
+        variant="danger"
+        onPress={remove}
+        loading={deleting}
+        disabled={deleting}
+      />
     </Screen>
   );
 }

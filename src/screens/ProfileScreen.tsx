@@ -18,6 +18,7 @@ import {
   Field,
   Input,
   Screen,
+  ScreenHeader,
   Spinner,
 } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
@@ -60,7 +61,7 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <Text style={type.title}>Profile</Text>
+      <ScreenHeader title="Profile" />
 
       {profile.initial ? <Spinner label="Loading profile" /> : null}
 

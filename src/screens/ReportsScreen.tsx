@@ -20,6 +20,7 @@ import {
   Field,
   Input,
   Screen,
+  ScreenHeader,
   Spinner,
 } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
@@ -78,13 +79,13 @@ export default function ReportsScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
       }
     >
-      <Text style={type.title}>Reports</Text>
-      <Text style={type.small}>
-        Generate a statement for a period and keep a record of what was produced.
-      </Text>
+      <ScreenHeader
+        title="Reports"
+        subtitle="Generate a statement for a period and keep a record of what was produced."
+      />
 
       {types.initial ? <Spinner label="Loading report types" /> : null}
 

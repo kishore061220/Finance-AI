@@ -17,6 +17,7 @@ The API verifies Firebase ID tokens using the Firebase Admin SDK. Set the follow
 | `FIREBASE_PROJECT_ID` | Yes | The Firebase project the server verifies against. |
 | `FIREBASE_CREDENTIALS_PATH` | One of these | Path to a service account JSON file. |
 | `FIREBASE_CREDENTIALS_JSON` | One of these | Raw JSON of a service account. The path takes precedence. |
+| `FIREBASE_STORAGE_BUCKET` | No | Storage bucket for backups. Defaults to `<FIREBASE_PROJECT_ID>.firebasestorage.app`; set the exact bucket name for legacy or non-default buckets. |
 | `ALLOW_DEV_AUTH` | No | Must be `false` in production and is automatically ignored when Firebase is configured. |
 
 Current state (verified 2026-10-11):

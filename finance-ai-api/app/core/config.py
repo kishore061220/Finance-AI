@@ -192,22 +192,25 @@ class Settings:
         """
         if self.firebase_credentials_path or self.firebase_credentials_json:
             return True
-        # Application Default Credentials may also be available.
-        return os.getenv("GOOGLE_APPLICATION_CREDENTIALS") is not None
+        # Application Default Credentials may also be available, but an empty
+        # environment variable is not a valid credential configuration.
+        adc = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        return bool(adc and adc.strip())
 
     @property
     def firebase_storage_bucket_name(self) -> str:
         """The Cloud Storage bucket Firebase Storage backups target.
 
         Prefers an explicit ``FIREBASE_STORAGE_BUCKET``; otherwise derives the
-        conventional ``<project>.appspot.com`` default bucket when a project id
-        is known. An empty result means Firebase Storage cannot be used, so it is
-        not advertised as an available backup provider.
+        current ``<project>.firebasestorage.app`` default bucket when a project
+        id is known. Set ``FIREBASE_STORAGE_BUCKET`` explicitly for projects
+        using a legacy bucket or a non-default bucket. An empty result means
+        Firebase Storage cannot be used, so it is not advertised as available.
         """
         if self.firebase_storage_bucket:
             return self.firebase_storage_bucket
         if self.firebase_project_id:
-            return f"{self.firebase_project_id}.appspot.com"
+            return f"{self.firebase_project_id}.firebasestorage.app"
         return ""
 
     @property

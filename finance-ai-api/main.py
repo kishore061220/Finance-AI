@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.security import get_token_verifier
 from app.database.connection import get_engine
 
 
@@ -111,6 +112,12 @@ async def lifespan(application: FastAPI):
             "will return 401. Configure Firebase, or set ALLOW_DEV_AUTH=true "
             "with a SECRET_KEY for local development only."
         )
+
+    if settings.firebase_enabled:
+        try:
+            get_token_verifier()
+        except Exception as exc:
+            logger.error("Firebase Authentication initialization failed: %s", exc)
 
     try:
         with engine.connect() as connection:

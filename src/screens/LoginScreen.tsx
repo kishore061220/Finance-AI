@@ -39,6 +39,7 @@ export default function LoginScreen() {
   const [mode, setMode] = useState<Mode>('signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +49,8 @@ export default function LoginScreen() {
   const decisionKnown = config !== null;
   const canOfferForms = serverSaysFirebase || (buildFirebase && !decisionKnown);
   const googleConfigured = isGoogleSignInConfigured();
+  const invalidEmail = email.trim() !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const invalidPassword = password !== '' && mode === 'register' && password.length < 6;
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setBusy(true);
@@ -144,12 +147,12 @@ export default function LoginScreen() {
           {renderProjectIssue()}
 
           {mode === 'register' ? (
-            <Field label="Name">
+            <Field label="Name" error={name !== '' && name.trim() === '' ? 'Enter your name.' : null}>
               <Input value={name} onChangeText={setName} accessibilityLabel="Name" autoComplete="name" />
             </Field>
           ) : null}
 
-          <Field label="Email">
+          <Field label="Email" error={invalidEmail ? 'Enter a valid email address.' : null}>
             <Input
               value={email}
               onChangeText={setEmail}
@@ -158,29 +161,50 @@ export default function LoginScreen() {
               autoComplete="email"
               placeholder="you@example.com"
               accessibilityLabel="Email"
+              returnKeyType="next"
+              invalid={invalidEmail}
             />
           </Field>
 
           <Field
             label="Password"
             hint={mode === 'register' ? 'At least 6 characters.' : undefined}
+            error={invalidPassword ? 'Password must be at least 6 characters.' : null}
           >
-            <Input
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              placeholder="••••••••"
-              accessibilityLabel="Password"
-            />
+            <View style={[styles.row, { gap: space.sm }]}>
+              <Input
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!passwordVisible}
+                autoCapitalize="none"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                placeholder="Password"
+                accessibilityLabel="Password"
+                invalid={invalidPassword}
+                style={styles.flex}
+                onSubmitEditing={submitCredentials}
+                returnKeyType="go"
+              />
+              <Button
+                label={passwordVisible ? 'Hide' : 'Show'}
+                variant="secondary"
+                onPress={() => setPasswordVisible((visible) => !visible)}
+                style={styles.headerButton}
+              />
+            </View>
           </Field>
 
           <Button
             label={mode === 'signIn' ? 'Sign in' : 'Create account'}
             onPress={submitCredentials}
             loading={busy}
-            disabled={email.trim() === '' || password === '' || (mode === 'register' && name.trim() === '')}
+            disabled={
+              email.trim() === '' ||
+              invalidEmail ||
+              password === '' ||
+              invalidPassword ||
+              (mode === 'register' && name.trim() === '')
+            }
           />
 
           <Button
@@ -209,7 +233,7 @@ export default function LoginScreen() {
         </>
       )}
 
-      <Text style={[type.small, { textAlign: 'center', marginTop: space.sm }]}>
+      <Text style={[type.small, styles.centeredText, { marginTop: space.sm }]}>
         Authentication is handled by Firebase. This app never sees your password.
       </Text>
     </Screen>

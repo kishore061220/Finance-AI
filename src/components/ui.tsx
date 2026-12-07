@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -18,8 +19,39 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, radius, space, styles, type } from '../theme';
+
+const componentStyles = StyleSheet.create({
+  screenHeader: {
+    gap: space.xs,
+  },
+  statusPill: {
+    paddingHorizontal: space.sm,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  statusPillText: {
+    fontWeight: '600',
+  },
+  stat: {
+    flex: 1,
+    minWidth: 96,
+    gap: space.xs,
+  },
+  spinner: {
+    padding: space.xl,
+    alignItems: 'center',
+    gap: space.md,
+  },
+  navChevron: {
+    color: colors.muted,
+    fontSize: 20,
+    lineHeight: 22,
+  },
+});
 
 // ---------------------------------------------------------------- layout
 
@@ -33,17 +65,44 @@ export function Screen({
   refreshControl?: React.ReactElement;
 }) {
   if (!scroll) {
-    return <View style={styles.screen}>{children}</View>;
+    return (
+      <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+        {children}
+      </SafeAreaView>
+    );
   }
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={refreshControl}
-    >
-      {children}
-    </ScrollView>
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={refreshControl}
+      >
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function ScreenHeader({
+  title,
+  subtitle,
+  right,
+}: {
+  title: string;
+  subtitle?: string;
+  right?: ReactNode;
+}) {
+  return (
+    <View style={componentStyles.screenHeader}>
+      <View style={styles.row}>
+        <Text style={[type.title, styles.flex]}>{title}</Text>
+        {right}
+      </View>
+      {subtitle ? <Text style={type.small}>{subtitle}</Text> : null}
+    </View>
   );
 }
 
@@ -91,7 +150,7 @@ export function Stat({
           : colors.textStrong;
 
   return (
-    <View style={{ flex: 1, minWidth: 96, gap: space.xs }}>
+    <View style={componentStyles.stat}>
       <Text style={type.label}>{label}</Text>
       <Text style={[type.heading, { color: toneColor }]} numberOfLines={1}>
         {value}
@@ -126,8 +185,8 @@ export function Alert({
 
 export function Spinner({ label }: { label?: string }) {
   return (
-    <View style={{ padding: space.xl, alignItems: 'center', gap: space.md }}>
-      <ActivityIndicator color={colors.accent} />
+    <View style={componentStyles.spinner}>
+      <ActivityIndicator color={colors.primary} />
       {label ? <Text style={type.small}>{label}</Text> : null}
     </View>
   );
@@ -246,7 +305,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.accent : '#ffffff'} />
+        <ActivityIndicator color={variant === 'secondary' ? colors.primary : '#ffffff'} />
       ) : (
         <Text style={variant === 'secondary' ? styles.link : styles.buttonText}>{label}</Text>
       )}
@@ -285,11 +344,28 @@ export function Input({
   invalid = false,
   ...rest
 }: React.ComponentProps<typeof TextInput> & { invalid?: boolean }) {
+  const [focused, setFocused] = React.useState(false);
+  const { onFocus, onBlur, ...inputProps } = rest;
+
   return (
     <TextInput
       placeholderTextColor={colors.muted}
-      style={[styles.input, invalid && { borderColor: colors.danger }, style]}
-      {...rest}
+      selectionColor={colors.accent}
+      style={[
+        styles.input,
+        focused && !invalid && styles.inputFocused,
+        invalid && { borderColor: colors.danger },
+        style,
+      ]}
+      onFocus={(event) => {
+        setFocused(true);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        setFocused(false);
+        onBlur?.(event);
+      }}
+      {...inputProps}
     />
   );
 }
@@ -305,18 +381,20 @@ export function LabeledValue({ label, value }: { label: string; value: string })
 
 /** Coloured status pill. */
 export function StatusPill({ label, color }: { label: string; color: string }) {
+  const isAmber = color === colors.warning || color === colors.warningText || color === colors.accent;
+  const borderColor = isAmber ? colors.amber : color;
+  const textColor = isAmber ? colors.warningText : color;
+
   return (
     <View
-      style={{
-        paddingHorizontal: space.sm,
-        paddingVertical: 3,
-        borderRadius: radius.pill,
-        backgroundColor: `${color}22`,
-        borderWidth: 1,
-        borderColor: color,
-      }}
+      style={[
+        componentStyles.statusPill,
+        { backgroundColor: `${borderColor}22`, borderColor },
+      ]}
     >
-      <Text style={[type.small, { color, fontWeight: '600' }]}>{label}</Text>
+      <Text style={[type.small, componentStyles.statusPillText, { color: textColor }]}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -340,6 +418,9 @@ export function NavRow({
         {detail ? <Text style={type.small}>{detail}</Text> : null}
       </View>
       {right}
+      {onPress ? (
+        <Text style={componentStyles.navChevron}>›</Text>
+      ) : null}
     </View>
   );
 
@@ -349,7 +430,10 @@ export function NavRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+      style={({ pressed }) => [
+        { minHeight: 44, paddingVertical: space.xs },
+        pressed && { opacity: 0.75 },
+      ]}
     >
       {content}
     </Pressable>

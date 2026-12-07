@@ -168,7 +168,7 @@ class TestProviderSelection:
         assert out["fallback"] is False
         assert out["reply"] == "You spent ₹3,00,000.00."  # trimmed
         assert captured["headers"]["Authorization"] == "Bearer secret-key"
-        assert captured["timeout"] == 20.0
+        assert captured["timeout"] == assistant.REMOTE_TIMEOUT_SECONDS
         assert captured["url"].endswith("/chat/completions")
 
     def test_remote_failure_falls_back_and_is_flagged(self, monkeypatch):
@@ -229,7 +229,7 @@ class TestProviderSelection:
         assert assistant.remote_status() == "unavailable"
 
 
-class TestProviderRetries:
+class TestRemoteProviderHandling:
     def _fake(self, monkeypatch, responses):
         calls = {"n": 0}
 
@@ -268,7 +268,239 @@ class TestProviderRetries:
         assert out["fallback"] is True
         assert out["retryable"] is True
         assert calls["n"] == assistant.MAX_REMOTE_ATTEMPTS
+
+
+    def _settings(self, **overrides):
+        values = {
+            "assistant_provider": "gemini",
+            "assistant_api_key": "test-key-never-sent-to-a-real-provider",
+            "assistant_model": "gemini-test-flash",
+            "assistant_base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        }
+        values.update(overrides)
+        return _settings(**values)
+
+    def test_uses_native_generate_content_with_compact_conversation(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        from app.schemas.common import AssistantMessage
+
+        captured: dict = {}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured.update(url=url, headers=headers, json=json, timeout=timeout)
+            return _FakeResponse(
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "role": "model",
+                                "parts": [{"text": "A natural Gemini answer."}],
+                            }
+                        }
+                    ]
+                }
+            )
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        history = [
+            AssistantMessage(role="user", content="How can I save?"),
+            AssistantMessage(role="assistant", content="Review subscriptions."),
+        ]
+
+        out = assistant.respond("Explain the second suggestion.", [], [], [], history=history)
+
+        assert out["provider"] == "gemini"
+        assert out["model"] == "gemini-test-flash"
+        assert out["reply"] == "A natural Gemini answer."
+        assert out["fallback"] is False
+        assert captured["url"] == (
+            "https://generativelanguage.googleapis.com/v1beta/"
+            "models/gemini-test-flash:generateContent"
+        )
+        assert captured["headers"]["x-goog-api-key"] == "test-key-never-sent-to-a-real-provider"
+        assert "test-key-never-sent-to-a-real-provider" not in captured["url"]
+        assert captured["timeout"] == assistant.REMOTE_TIMEOUT_SECONDS
+        assert captured["json"]["contents"] == [
+            {"role": "user", "parts": [{"text": "How can I save?"}]},
+            {"role": "model", "parts": [{"text": "Review subscriptions."}]},
+            {"role": "user", "parts": [{"text": "Explain the second suggestion."}]},
+        ]
+        assert "User financial context (JSON):" in (
+            captured["json"]["systemInstruction"]["parts"][0]["text"]
+        )
+
+    def test_gemini_persistent_failure_retries_once_then_falls_back(self, monkeypatch):
+        _patch_settings(
+            monkeypatch,
+            self._settings(
+                fallback_llm_base_url="https://fallback.example/v1",
+                fallback_llm_api_key="fallback-test-key",
+                fallback_llm_model="fallback-test-model",
+            ),
+        )
+        calls = {"n": 0}
+
+        def fake_post(*args, **kwargs):
+            calls["n"] += 1
+            return _FakeResponse({}, status_code=503)
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        sleeps = []
+        monkeypatch.setattr(assistant.time, "sleep", sleeps.append)
+        out = assistant.respond("What is compound interest?", [], [], [])
+
+        assert calls["n"] == assistant.GEMINI_MAX_ATTEMPTS == 2
+        assert sleeps == [assistant.GEMINI_RETRY_DELAY_SECONDS]
+        assert out["fallback"] is True
+        assert out["retryable"] is True
+        assert out["error"] == assistant.ERROR_PROVIDER_UNAVAILABLE
         assert assistant.remote_status() == "unavailable"
+
+    def test_gemini_503_retries_once_and_uses_recovered_answer(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        calls = {"n": 0}
+        sleeps = []
+
+        def fake_post(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return _FakeResponse(
+                    {
+                        "error": {
+                            "status": "UNAVAILABLE",
+                            "message": "The service is temporarily overloaded.",
+                        }
+                    },
+                    status_code=503,
+                )
+            return _FakeResponse(
+                {
+                    "candidates": [
+                        {"content": {"parts": [{"text": "Hello, I am Finance-AI."}]}}
+                    ]
+                }
+            )
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        monkeypatch.setattr(assistant.time, "sleep", sleeps.append)
+        out = assistant.respond("Hi", [], [], [])
+
+        assert calls["n"] == 2
+        assert sleeps == [assistant.GEMINI_RETRY_DELAY_SECONDS]
+        assert out["provider"] == "gemini"
+        assert out["reply"] == "Hello, I am Finance-AI."
+        assert out["fallback"] is False
+
+    def test_gemini_non_quota_429_without_retry_after_retries_once(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        calls = {"n": 0}
+        sleeps = []
+
+        def fake_post(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return _FakeResponse(
+                    {
+                        "error": {
+                            "status": "TOO_MANY_REQUESTS",
+                            "message": "Requests are temporarily rate limited.",
+                        }
+                    },
+                    status_code=429,
+                )
+            return _FakeResponse(
+                {"candidates": [{"content": {"parts": [{"text": "Hello."}]}}]}
+            )
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        monkeypatch.setattr(assistant.time, "sleep", sleeps.append)
+        out = assistant.respond("Hi", [], [], [])
+
+        assert calls["n"] == 2
+        assert sleeps == [assistant.GEMINI_RETRY_DELAY_SECONDS]
+        assert out["provider"] == "gemini"
+        assert out["reply"] == "Hello."
+
+    def test_gemini_quota_429_is_not_retried(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        calls = {"n": 0}
+
+        def fake_post(*args, **kwargs):
+            calls["n"] += 1
+            return _quota_response()
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        out = assistant.respond("Hi", [], [], [])
+
+        assert calls["n"] == 1
+        assert out["error"] == assistant.ERROR_QUOTA_EXHAUSTED
+        assert out["retryable"] is False
+
+    def test_503_logs_google_error_details_without_credentials(self, monkeypatch, caplog):
+        secret = "AIza" + "A" * 36
+        _patch_settings(monkeypatch, self._settings(assistant_api_key=secret))
+        response = _FakeResponse(
+            {
+                "error": {
+                    "status": "UNAVAILABLE",
+                    "message": f"Temporarily overloaded; key={secret}",
+                }
+            },
+            status_code=503,
+        )
+        monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: response)
+        monkeypatch.setattr(assistant.time, "sleep", lambda _: None)
+
+        assistant.respond("Hi", [], [], [])
+
+        assert "HTTP 503" in caplog.text
+        assert "UNAVAILABLE" in caplog.text
+        assert "Temporarily overloaded" in caplog.text
+        assert secret not in caplog.text
+
+    def test_native_timeout_is_bounded_and_retryable_by_the_user(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        calls = {"n": 0}
+
+        def fake_post(*args, **kwargs):
+            calls["n"] += 1
+            assert kwargs["timeout"] == assistant.REMOTE_TIMEOUT_SECONDS
+            raise httpx.ReadTimeout("slow provider")
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        out = assistant.respond("What is compound interest?", [], [], [])
+
+        assert calls["n"] == 1
+        assert out["error"] == assistant.ERROR_TIMEOUT
+        assert out["retryable"] is True
+
+    def test_native_model_not_found_is_not_marked_retryable(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+
+        response = _FakeResponse(
+            {"error": {"status": "NOT_FOUND", "message": "Model was not found"}},
+            status_code=404,
+        )
+        monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: response)
+
+        out = assistant.respond("Hello", [], [], [])
+
+        assert out["error"] == assistant.ERROR_MODEL_NOT_FOUND
+        assert out["retryable"] is False
+        assert assistant.remote_status() == "unavailable"
+
+    def test_native_invalid_api_key_is_classified_as_auth_error(self, monkeypatch):
+        _patch_settings(monkeypatch, self._settings())
+        response = _FakeResponse(
+            {"error": {"status": "INVALID_ARGUMENT", "message": "API key not valid"}},
+            status_code=400,
+        )
+        monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: response)
+
+        out = assistant.respond("Hello", [], [], [])
+
+        assert out["error"] == assistant.ERROR_AUTH
+        assert out["retryable"] is False
 
     def test_authentication_error_is_not_retried(self, monkeypatch):
         _patch_settings(monkeypatch, _remote_settings())

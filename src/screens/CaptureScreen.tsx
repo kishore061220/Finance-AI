@@ -11,10 +11,19 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { Image, Platform, Pressable, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 
-import { Alert, Button, Card, Field, Input, Screen, Spinner } from '../components/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  Field,
+  Input,
+  Screen,
+  ScreenHeader,
+  Spinner,
+} from '../components/ui';
 import { recognizeText } from '../services/ocr';
 import { captureApi } from '../services/endpoints';
 import type { OcrParseResponse, SmsParseResponse, TransactionType } from '../types';
@@ -25,6 +34,20 @@ type Mode = 'choose' | 'sms' | 'receipt';
 
 /** Below this the parser is guessing; the user is told rather than trusted. */
 const LOW_CONFIDENCE = 0.6;
+
+const localStyles = StyleSheet.create({
+  receiptImage: {
+    width: '100%',
+    height: 220,
+    borderRadius: radius.sm,
+  },
+  backLink: {
+    alignSelf: 'center',
+  },
+  parserCaption: {
+    fontStyle: 'italic',
+  },
+});
 
 export default function CaptureScreen() {
   const [mode, setMode] = useState<Mode>('choose');
@@ -162,10 +185,10 @@ export default function CaptureScreen() {
 
   return (
     <Screen>
-      <Text style={type.title}>Capture</Text>
-      <Text style={type.small}>
-        Paste a bank SMS or photograph a receipt. Nothing is saved until you confirm.
-      </Text>
+      <ScreenHeader
+        title="Capture"
+        subtitle="Paste a bank SMS or photograph a receipt. Nothing is saved until you confirm."
+      />
 
       {error ? <Alert tone="error">{error}</Alert> : null}
       {busy ? <Spinner label="Reading" /> : null}
@@ -222,7 +245,7 @@ export default function CaptureScreen() {
           {imageUri ? (
             <Image
               source={{ uri: imageUri }}
-              style={{ width: '100%', height: 220, borderRadius: radius.sm }}
+              style={localStyles.receiptImage}
               resizeMode="cover"
               accessibilityLabel="Captured receipt"
             />
@@ -257,7 +280,7 @@ export default function CaptureScreen() {
       ) : null}
 
       {mode !== 'choose' ? (
-        <Pressable accessibilityRole="button" onPress={reset} style={{ alignSelf: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={reset} style={localStyles.backLink}>
           <Text style={styles.link}>Back</Text>
         </Pressable>
       ) : null}
@@ -286,12 +309,12 @@ function ParsedSummary({ sms }: { sms: SmsParseResponse }) {
     >
       <View style={styles.row}>
         <Text style={[type.subheading, styles.flex]}>Parsed</Text>
-        <Text style={[type.small, { color: low ? colors.warning : colors.positive }]}>
+        <Text style={[type.small, { color: low ? colors.warningText : colors.positive }]}>
           {Math.round(sms.confidence * 100)}% confidence
         </Text>
       </View>
       {low ? (
-        <Text style={[type.small, { color: colors.warning }]}>
+        <Text style={[type.small, { color: colors.warningText }]}>
           Low confidence. Check every field before saving.
         </Text>
       ) : null}
@@ -306,9 +329,9 @@ function ParsedSummary({ sms }: { sms: SmsParseResponse }) {
       {sms.bank_reference ? (
         <Text style={type.small}>Reference: {sms.bank_reference}</Text>
       ) : null}
-      <Text style={[type.small, { fontStyle: 'italic' }]}>Parser: {sms.parser}</Text>
+      <Text style={[type.small, localStyles.parserCaption]}>Parser: {sms.parser}</Text>
       {sms.notes.length > 0 ? (
-        <Text style={[type.small, { color: colors.warning }]}>{sms.notes.join(' ')}</Text>
+        <Text style={[type.small, { color: colors.warningText }]}>{sms.notes.join(' ')}</Text>
       ) : null}
     </View>
   );

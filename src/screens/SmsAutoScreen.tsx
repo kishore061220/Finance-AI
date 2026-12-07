@@ -22,6 +22,7 @@ import {
   EmptyState,
   ErrorState,
   Screen,
+  ScreenHeader,
   SectionTitle,
   Spinner,
   StatusPill,
@@ -41,7 +42,7 @@ import type { SmsIngestMessage, SmsIngestStatus } from '../types';
 import { colors, space, styles, type } from '../theme';
 
 const STATUS_META: Record<SmsIngestStatus, { label: string; color: string }> = {
-  PROCESSING: { label: 'Processing', color: colors.accent },
+  PROCESSING: { label: 'Processing', color: colors.primary },
   SAVED: { label: 'Saved', color: colors.positive },
   DUPLICATE: { label: 'Duplicate', color: colors.muted },
   PENDING_REVIEW: { label: 'Needs review', color: colors.warning },
@@ -134,16 +135,14 @@ export default function SmsAutoScreen() {
         <RefreshControl
           refreshing={history.loading && !history.initial}
           onRefresh={history.reload}
-          tintColor={colors.accent}
+          tintColor={colors.primary}
         />
       }
     >
-      <Text style={type.title}>Automatic SMS detection</Text>
-      <Text style={type.small}>
-        While this is on, Finance-AI reads bank transaction messages as they arrive and
-        adds them to your ledger. OTPs, promotions and personal messages are filtered on
-        your device and never uploaded.
-      </Text>
+      <ScreenHeader
+        title="Automatic SMS detection"
+        subtitle="While on, bank transaction messages are read as they arrive. OTPs, promotions and personal messages are filtered on your device."
+      />
 
       {actionError ? <AlertBanner tone="error">{actionError}</AlertBanner> : null}
       {inbox.error ? <AlertBanner tone="error">{inbox.error}</AlertBanner> : null}
@@ -176,7 +175,7 @@ export default function SmsAutoScreen() {
           ) : null}
 
           {inbox.queueSize > 0 ? (
-            <Text style={[type.small, { color: colors.warning }]}>
+            <Text style={[type.small, { color: colors.warningText }]}>
               {inbox.queueSize} message{inbox.queueSize === 1 ? '' : 's'} waiting to upload.
               They will be retried automatically.
             </Text>
@@ -278,7 +277,7 @@ function MessageRow({ message }: { message: SmsIngestMessage }) {
         </Text>
       ) : null}
       {message.status === 'PENDING_REVIEW' && message.confidence != null ? (
-        <Text style={[type.small, { color: colors.warning }]}>
+        <Text style={[type.small, { color: colors.warningText }]}>
           Parsed with {Math.round(message.confidence * 100)}% confidence - please check it.
         </Text>
       ) : null}

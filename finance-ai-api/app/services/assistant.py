@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, NamedTuple, Optional, Sequence
+from urllib.parse import quote
 
 from app.core.config import settings
 from app.services.analytics import (
@@ -248,16 +249,18 @@ SUGGESTIONS = [
     "Do I have any fraud alerts?",
 ]
 
-# Only genuinely transient failures are retried in-request, with a bounded
-# exponential backoff. Auth/validation errors (401/403/404/4xx) and timeouts are
-# NOT retried, and a 429 is retried only when its Retry-After is short enough to
-# actually wait for. A long 429 (daily quota) trips a cooldown instead.
+# Gemini calls allow one short retry for transient server/rate-limit failures.
+# Other retryable failures are surfaced so clients can offer an explicit retry.
 TRANSIENT_STATUS = frozenset({500, 502, 503, 504})
 RETRYABLE_STATUS = frozenset({429}) | TRANSIENT_STATUS  # retained for reference
 MAX_REMOTE_ATTEMPTS = 3
 BASE_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 4.0
-REMOTE_TIMEOUT_SECONDS = 20.0
+REMOTE_TIMEOUT_SECONDS = 8.0
+GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_MAX_ATTEMPTS = 2
+GEMINI_RETRY_DELAY_SECONDS = 0.5
+GEMINI_MAX_RETRY_DELAY_SECONDS = 1.0
 
 # Safe, provider-agnostic failure codes surfaced to the client. The raw provider
 # body is never passed through.
@@ -459,12 +462,26 @@ def reset_remote_state() -> None:
 
 
 def _extract_content(payload: Dict) -> str:
-    """Pull the assistant text out of an OpenAI-compatible response body.
+    """Pull assistant text from a Gemini-native or OpenAI-compatible response.
 
     Returns ``""`` (never raises) when the shape is unexpected or the content is
     missing/``null``/blank, so the caller can treat a 2xx-with-no-text as the
     failure it is rather than a success carrying an empty string.
     """
+    if not isinstance(payload, dict):
+        return ""
+    candidates = payload.get("candidates")
+    if isinstance(candidates, list) and candidates:
+        candidate = candidates[0]
+        content = candidate.get("content") if isinstance(candidate, dict) else None
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if isinstance(parts, list):
+            text = "".join(
+                part.get("text", "")
+                for part in parts
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
+            return text.strip()
     try:
         content = payload["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
@@ -528,6 +545,26 @@ def _provider_error_fields(response):
     return status, message, err
 
 
+def _safe_provider_error_summary(response, api_key: str = "") -> str:
+    """Return bounded Google error details suitable for backend logs."""
+    status, message, _ = _provider_error_fields(response)
+    if not message:
+        return ""
+    if api_key:
+        message = message.replace(api_key, "[REDACTED]")
+    message = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", message)
+    message = re.sub(
+        r"(?i)(api[\s_-]?key\s*[:=]\s*)[^\s,;]+",
+        r"\1[REDACTED]",
+        message,
+    )
+    message = re.sub(r"\s+", " ", message).strip()[:240]
+    safe_status = re.sub(r"[^A-Za-z0-9_.-]", "", status or "")[:64]
+    if safe_status:
+        return f"google_status={safe_status}; message={message}"
+    return f"message={message}"
+
+
 def _looks_like_quota(status: Optional[str], message: str) -> bool:
     if status and "RESOURCE_EXHAUSTED" in status.upper():
         return True
@@ -550,7 +587,11 @@ def _quota_retry_seconds(response, header_retry: Optional[float]) -> Optional[fl
     return None
 
 
-def _classify_response(response) -> _Attempt:
+def _classify_response(
+    response,
+    retry_rate_limited: bool = False,
+    api_key_for_redaction: str = "",
+) -> _Attempt:
     """Map a provider response to a safe error code (or accepted content)."""
     code = response.status_code
     if code in (401, 403):
@@ -563,12 +604,40 @@ def _classify_response(response) -> _Attempt:
         if _looks_like_quota(status, message):
             secs = _quota_retry_seconds(response, header_retry)
             return _Attempt(None, ERROR_QUOTA_EXHAUSTED, False, secs, "HTTP 429 quota")
-        retryable = header_retry is not None and header_retry <= MAX_BACKOFF_SECONDS
+        retryable = (
+            retry_rate_limited and header_retry is None
+        ) or (
+            header_retry is not None and header_retry <= MAX_BACKOFF_SECONDS
+        )
         return _Attempt(None, ERROR_RATE_LIMITED, retryable, header_retry, "HTTP 429")
+    if code == 400:
+        _, message, _ = _provider_error_fields(response)
+        lower_message = message.lower()
+        if "api key" in lower_message and any(
+            phrase in lower_message for phrase in ("invalid", "not valid", "missing")
+        ):
+            return _Attempt(None, ERROR_AUTH, False, None, "invalid API credentials")
+        if "model" in lower_message and any(
+            phrase in lower_message
+            for phrase in ("not found", "not supported", "does not exist")
+        ):
+            return _Attempt(None, ERROR_MODEL_NOT_FOUND, False, None, "model unavailable")
     if code in TRANSIENT_STATUS:
-        return _Attempt(None, ERROR_PROVIDER_UNAVAILABLE, True, _retry_after_seconds(response), f"HTTP {code}")
+        return _Attempt(
+            None,
+            ERROR_PROVIDER_UNAVAILABLE,
+            True,
+            _retry_after_seconds(response),
+            f"HTTP {code} {_safe_provider_error_summary(response, api_key_for_redaction)}".rstrip(),
+        )
     if code >= 500:
-        return _Attempt(None, ERROR_PROVIDER_UNAVAILABLE, True, _retry_after_seconds(response), f"HTTP {code}")
+        return _Attempt(
+            None,
+            ERROR_PROVIDER_UNAVAILABLE,
+            True,
+            _retry_after_seconds(response),
+            f"HTTP {code} {_safe_provider_error_summary(response, api_key_for_redaction)}".rstrip(),
+        )
     if code >= 400:
         # Remaining 4xx (400/422...) are request problems, not transient.
         return _Attempt(None, ERROR_BAD_RESPONSE, False, None, f"HTTP {code}")
@@ -585,7 +654,14 @@ def _classify_response(response) -> _Attempt:
     return _Attempt(content, None, False, None, "ok")
 
 
-def _attempt_remote(httpx, url: str, headers: Dict, body: Dict) -> _Attempt:
+def _attempt_remote(
+    httpx,
+    url: str,
+    headers: Dict,
+    body: Dict,
+    retry_rate_limited: bool = False,
+    api_key_for_redaction: str = "",
+) -> _Attempt:
     """One provider call, classified into a safe :class:`_Attempt`."""
     try:
         response = httpx.post(url, headers=headers, json=body, timeout=REMOTE_TIMEOUT_SECONDS)
@@ -594,10 +670,17 @@ def _attempt_remote(httpx, url: str, headers: Dict, body: Dict) -> _Attempt:
         if isinstance(exc, httpx.TimeoutException):
             return _Attempt(None, ERROR_TIMEOUT, False, None, name)
         return _Attempt(None, ERROR_PROVIDER_UNAVAILABLE, False, None, name)
-    return _classify_response(response)
+    return _classify_response(
+        response,
+        retry_rate_limited=retry_rate_limited,
+        api_key_for_redaction=api_key_for_redaction,
+    )
 
 
 def _call_provider(httpx, provider: _Provider, message: str, ctx: Dict, history: Sequence) -> _Attempt:
+    if provider.name.lower() == "gemini":
+        return _call_gemini(httpx, provider, message, ctx, history)
+
     base = provider.base_url.rstrip("/")
     system = SYSTEM_PROMPT + "\n\nUser financial context (JSON):\n" + _dumps(ctx)
 
@@ -636,6 +719,77 @@ def _call_provider(httpx, provider: _Provider, message: str, ctx: Dict, history:
     return last
 
 
+def _call_gemini(httpx, provider: _Provider, message: str, ctx: Dict, history: Sequence) -> _Attempt:
+    """Call Google's native Gemini API, retrying one transient overload/rate limit."""
+    contents = []
+    for turn in history[-10:]:
+        role = getattr(turn, "role", None)
+        content = getattr(turn, "content", None)
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            continue
+        gemini_role = "model" if role == "assistant" else "user"
+        if contents and contents[-1]["role"] == gemini_role:
+            contents[-1]["parts"][0]["text"] += "\n\n" + content
+        else:
+            contents.append({"role": gemini_role, "parts": [{"text": content}]})
+    contents.append({"role": "user", "parts": [{"text": message}]})
+
+    system = SYSTEM_PROMPT + "\n\nUser financial context (JSON):\n" + _dumps(ctx)
+    model_name = provider.model.removeprefix("models/")
+    model = quote(model_name, safe="-_.")
+    url = f"{GEMINI_API_BASE_URL}/models/{model}:generateContent"
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": provider.api_key,
+    }
+    body = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 768},
+    }
+    result = _Attempt(None, ERROR_PROVIDER_UNAVAILABLE, False, None, "no attempt")
+    for attempt in range(1, GEMINI_MAX_ATTEMPTS + 1):
+        result = _attempt_remote(
+            httpx,
+            url,
+            headers,
+            body,
+            retry_rate_limited=True,
+            api_key_for_redaction=provider.api_key,
+        )._replace(provider=provider.name, model=provider.model)
+        if result.content:
+            return result
+
+        delay = result.retry_after
+        can_retry = result.retryable and attempt < GEMINI_MAX_ATTEMPTS
+        if delay is not None and delay > GEMINI_MAX_RETRY_DELAY_SECONDS:
+            can_retry = False
+        if not can_retry:
+            logger.warning(
+                "Assistant provider '%s' failed (%s) after %d attempt(s)",
+                provider.name,
+                result.reason,
+                attempt,
+            )
+            break
+
+        delay = (
+            min(delay, GEMINI_MAX_RETRY_DELAY_SECONDS)
+            if delay is not None
+            else GEMINI_RETRY_DELAY_SECONDS
+        )
+        logger.info(
+            "Assistant provider '%s' transient failure (%s); retrying once in %.2fs",
+            provider.name,
+            result.reason,
+            delay,
+        )
+        if delay > 0:
+            time.sleep(delay)
+
+    return result
+
+
 def _call_remote(message: str, ctx: Dict, history: Sequence) -> _Attempt:
     global _remote_state
     try:
@@ -653,9 +807,10 @@ def _call_remote(message: str, ctx: Dict, history: Sequence) -> _Attempt:
         _remote_state = "working"
         return result
 
-    # Primary failed. Use the optional secondary provider only for quota or
-    # unavailability, and only when it is fully configured.
-    if result.error in FALLBACK_TRIGGER_ERRORS:
+    # Keep Gemini failures bounded to one upstream request. Other configured
+    # OpenAI-compatible providers may still use the explicitly configured
+    # secondary provider.
+    if primary.name.lower() != "gemini" and result.error in FALLBACK_TRIGGER_ERRORS:
         fallback = _fallback_provider()
         if fallback is not None:
             logger.info("Assistant falling back to the secondary provider")

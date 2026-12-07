@@ -723,13 +723,19 @@ export interface AssistantResponse {
   context_used: string[];
   suggestions: string[];
   fallback: boolean;
+  retryable: boolean;
+  error: string | null;
+  retry_after_seconds: number | null;
 }
 
 export interface AssistantConfig {
   provider: string;
   model: string | null;
   remote_configured: boolean;
+  status?: 'builtin' | 'configured' | 'working' | 'quota_exhausted' | 'unavailable';
   message: string;
+  retry_after_seconds?: number | null;
+  retry_at?: string | null;
   suggestions: string[];
 }
 

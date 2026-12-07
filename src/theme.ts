@@ -1,26 +1,25 @@
-/**
- * Design tokens and shared styles.
- *
- * One dark palette, matching the web app so the two clients read as one product.
- * Colours are named by role rather than hue - `surface`, `danger`, `accent` - so a
- * theme change is one edit here instead of a search for hex codes.
- */
+/** Finance-AI's shared warm-neutral design tokens. */
 
 import { StyleSheet } from 'react-native';
 
 export const colors = {
-  canvas: '#0b0e17',
-  surface: '#141926',
-  surfaceAlt: '#1b2233',
-  border: '#26304f',
-  text: '#e8ecf7',
-  textStrong: '#ffffff',
-  muted: '#8b95b0',
-  accent: '#5b8cff',
-  accentSoft: 'rgba(91, 140, 255, 0.15)',
-  positive: '#35c98b',
-  warning: '#f0b429',
-  danger: '#f26d6d',
+  primary: '#5B4632',
+  beige: '#F4D9A0',
+  amber: '#C8792C',
+  canvas: '#F8F1E5',
+  surface: '#FFF9EF',
+  surfaceAlt: '#EFE4D3',
+  border: '#E6D5BC',
+  text: '#302419',
+  textStrong: '#302419',
+  muted: '#786B5B',
+  accent: '#C8792C',
+  accentSoft: 'rgba(200, 121, 44, 0.12)',
+  positive: '#27845B',
+  warning: '#D69B32',
+  warningText: '#805800',
+  danger: '#C7473A',
+  navInactive: '#E6D5BC',
 } as const;
 
 /** Spacing scale in points. Every margin and padding is one of these. */
@@ -34,18 +33,28 @@ export const space = {
 } as const;
 
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
+  sm: 6,
+  md: 10,
+  lg: 14,
   pill: 999,
 } as const;
 
 export const type = {
-  title: { fontSize: 26, fontWeight: '700' as const, color: colors.textStrong },
-  heading: { fontSize: 19, fontWeight: '700' as const, color: colors.textStrong },
+  title: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700' as const,
+    color: colors.textStrong,
+  },
+  heading: {
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: '700' as const,
+    color: colors.textStrong,
+  },
   subheading: { fontSize: 16, fontWeight: '600' as const, color: colors.text },
-  body: { fontSize: 15, color: colors.text },
-  small: { fontSize: 13, color: colors.muted },
+  body: { fontSize: 15, lineHeight: 21, color: colors.text },
+  small: { fontSize: 13, lineHeight: 18, color: colors.muted },
   label: {
     fontSize: 11,
     fontWeight: '600' as const,
@@ -98,8 +107,8 @@ export const styles = StyleSheet.create({
     gap: space.xs,
   },
   input: {
-    height: 50,
-    backgroundColor: colors.surfaceAlt,
+    minHeight: 50,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.sm,
@@ -107,46 +116,54 @@ export const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
   },
+  inputFocused: {
+    borderWidth: 2,
+    borderColor: colors.amber,
+  },
   inputMultiline: {
     height: 110,
     paddingTop: space.md,
     textAlignVertical: 'top',
   },
   button: {
-    height: 50,
+    minHeight: 50,
     borderRadius: radius.sm,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.amber,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: space.lg,
   },
   buttonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
   },
   buttonDisabled: {
     opacity: 0.5,
   },
   buttonText: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 19,
     fontWeight: '700',
   },
   buttonSecondary: {
-    height: 46,
+    minHeight: 46,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: space.lg,
   },
   buttonDanger: {
-    height: 46,
+    minHeight: 46,
     borderRadius: radius.sm,
     backgroundColor: colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: space.lg,
   },
   link: {
-    color: colors.accent,
+    color: colors.primary,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -157,16 +174,16 @@ export const styles = StyleSheet.create({
     gap: space.xs,
   },
   alertError: {
-    backgroundColor: 'rgba(242, 109, 109, 0.12)',
+    backgroundColor: 'rgba(199, 71, 58, 0.10)',
     borderColor: colors.danger,
   },
   alertSuccess: {
-    backgroundColor: 'rgba(53, 201, 139, 0.12)',
+    backgroundColor: 'rgba(39, 132, 91, 0.10)',
     borderColor: colors.positive,
   },
   alertInfo: {
     backgroundColor: colors.accentSoft,
-    borderColor: colors.accent,
+    borderColor: colors.amber,
   },
   alertText: {
     color: colors.text,
@@ -224,26 +241,26 @@ export const styles = StyleSheet.create({
   },
   /** Compact confirm/cancel button for a screen header. */
   headerButton: {
-    height: 40,
+    height: 44,
     paddingHorizontal: space.lg,
   },
   shortButton: {
-    height: 36,
+    height: 44,
   },
   /** A short button that shares a row with another. */
   flexShortButton: {
     flex: 1,
-    height: 36,
+    height: 44,
   },
   tightStack: {
     gap: 2,
   },
   smallButton: {
-    height: 36,
+    height: 44,
     paddingHorizontal: space.md,
   },
   compactButton: {
-    height: 34,
+    height: 44,
     paddingHorizontal: space.md,
   },
   meterTrack: {
@@ -269,7 +286,7 @@ export function statusColor(status: string): string {
     case 'DUE':
     case 'PARTIAL':
     case 'WARNING':
-      return colors.warning;
+      return colors.warningText;
     case 'OVERDUE':
     case 'EXCEEDED':
     case 'CANCELLED':
@@ -287,7 +304,7 @@ export function riskColor(level: string): string {
     case 'HIGH':
       return colors.danger;
     case 'MEDIUM':
-      return colors.warning;
+      return colors.warningText;
     default:
       return colors.muted;
   }

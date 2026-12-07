@@ -77,6 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AuthConfig | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const tokenRef = useRef<string | null>(null)
+  const adoptPromiseRef = useRef<{ token: string; promise: Promise<void> } | null>(null)
 
   // Exported so the axios interceptor can always reach the current token.
   const getToken = useCallback(() => tokenRef.current, [])
@@ -102,19 +103,35 @@ export function SessionProvider({ children }: { children: ReactNode }) {
    * cannot become an unhandled rejection.
    */
   const adoptToken = useCallback(
-    async (token: string) => {
+    (token: string) => {
+      const existing = adoptPromiseRef.current
+      if (existing?.token === token) return existing.promise
+
       tokenRef.current = token
-      try {
-        const profile = await request<UserResponse>({ method: 'GET', url: '/api/auth/me' })
-        setUser(profile)
-        setStatus('authenticated')
-        setAuthError(null)
-      } catch (error) {
-        tokenRef.current = null
-        setUser(null)
-        setStatus('anonymous')
-        throw error
-      }
+      let promise: Promise<void>
+      promise = (async () => {
+        try {
+          const profile = await request<UserResponse>({ method: 'GET', url: '/api/auth/me' })
+          if (tokenRef.current !== token) return
+          setUser(profile)
+          setStatus('authenticated')
+          setAuthError(null)
+        } catch (error) {
+          if (tokenRef.current === token) {
+            tokenRef.current = null
+            setUser(null)
+            setStatus('anonymous')
+          }
+          throw error
+        } finally {
+          if (adoptPromiseRef.current?.token === token) {
+            adoptPromiseRef.current = null
+          }
+        }
+      })()
+
+      adoptPromiseRef.current = { token, promise }
+      return promise
     },
     [],
   )

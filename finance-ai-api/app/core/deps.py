@@ -41,7 +41,7 @@ def get_verified_identity(
         raise CREDENTIALS_EXCEPTION
     try:
         return get_token_verifier().verify(credentials.credentials)
-    except TokenVerificationError as exc:
+    except (TokenVerificationError, RuntimeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",

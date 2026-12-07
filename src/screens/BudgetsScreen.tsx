@@ -8,9 +8,8 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { Alert as RNAlert, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { useSession } from '../auth/SessionProvider';
 import {
   Button,
   Card,
@@ -20,6 +19,7 @@ import {
   Input,
   Meter,
   Screen,
+  ScreenHeader,
   Spinner,
 } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
@@ -41,10 +41,20 @@ const CATEGORIES = [
   'Other',
 ];
 
+const localStyles = StyleSheet.create({
+  amount: {
+    fontSize: 24,
+  },
+  limit: {
+    fontWeight: '400',
+  },
+});
+
 export default function BudgetsScreen() {
-  const { user } = useSession();
   const [composing, setComposing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const list = useAsync(() => budgetApi.list(), []);
   // The response carries the period it answered for, so the heading is accurate
@@ -56,6 +66,36 @@ export default function BudgetsScreen() {
     list.reload();
     setTimeout(() => setRefreshing(false), 500);
   }, [list]);
+
+  const confirmRemove = useCallback(
+    (budget: BudgetProgress) => {
+      RNAlert.alert(
+        'Remove budget?',
+        `Remove the ${budget.category} budget for this month?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: () => {
+              setDeletingId(budget.budget_id);
+              setRemoveError(null);
+              void budgetApi
+                .remove(budget.budget_id)
+                .then(() => list.reload())
+                .catch((cause) => {
+                  setRemoveError(
+                    cause instanceof Error ? cause.message : 'Could not remove this budget.',
+                  );
+                })
+                .finally(() => setDeletingId(null));
+            },
+          },
+        ],
+      );
+    },
+    [list],
+  );
 
   if (composing) {
     return (
@@ -75,24 +115,20 @@ export default function BudgetsScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
       }
     >
-      <View style={styles.row}>
-        <View style={styles.flex}>
-          <Text style={type.title}>Budgets</Text>
-          {period ? (
-            <Text style={type.small}>
-              {MONTH_NAMES[period.month - 1]} {period.year}
-            </Text>
-          ) : null}
-        </View>
-        <Button
-          label="Add"
-          onPress={() => setComposing(true)}
-          style={styles.headerButton}
-        />
-      </View>
+      <ScreenHeader
+        title="Budgets"
+        subtitle={period ? `${MONTH_NAMES[period.month - 1]} ${period.year}` : undefined}
+        right={
+          <Button
+            label="Add"
+            onPress={() => setComposing(true)}
+            style={styles.headerButton}
+          />
+        }
+      />
 
       {list.initial ? <Spinner label="Loading budgets" /> : null}
 
@@ -102,6 +138,8 @@ export default function BudgetsScreen() {
           onRetry={list.reload}
         />
       ) : null}
+
+      {removeError ? <ErrorState message={removeError} showRetry={false} /> : null}
 
       {list.data && list.data.items.length === 0 ? (
         <EmptyState
@@ -114,25 +152,21 @@ export default function BudgetsScreen() {
         <BudgetCard
           key={budget.budget_id}
           budget={budget}
-          onDelete={() => {
-            void budgetApi
-              .remove(budget.budget_id)
-              .then(() => list.reload())
-              .catch(() => list.reload());
-          }}
+          deleting={deletingId === budget.budget_id}
+          onDelete={() => confirmRemove(budget)}
         />
       ))}
-
-      {user ? null : null}
     </Screen>
   );
 }
 
 function BudgetCard({
   budget,
+  deleting,
   onDelete,
 }: {
   budget: BudgetProgress;
+  deleting: boolean;
   onDelete: () => void;
 }) {
   // `used_percent` is a number, not a money string: the API computes it. Read as
@@ -149,9 +183,9 @@ function BudgetCard({
         </Text>
       </View>
 
-      <Text style={[type.title, { fontSize: 24 }]}>
+      <Text style={[type.title, localStyles.amount]}>
         {formatCurrency(budget.spent)}{' '}
-        <Text style={[type.small, { fontWeight: '400' }]}>
+        <Text style={[type.small, localStyles.limit]}>
           of {formatCurrency(budget.limit)}
         </Text>
       </Text>
@@ -166,6 +200,7 @@ function BudgetCard({
           label="Remove"
           variant="secondary"
           onPress={onDelete}
+          loading={deleting}
           style={styles.compactButton}
         />
       </View>

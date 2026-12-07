@@ -8,7 +8,7 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   Alert as AlertBanner,
@@ -17,22 +17,20 @@ import {
   ErrorState,
   LabeledValue,
   Screen,
+  ScreenHeader,
   SectionTitle,
   Spinner,
   StatusPill,
 } from '../components/ui';
 import { useSession } from '../auth/SessionProvider';
 import { useAsync } from '../hooks/useAsync';
-import { formatDateTime } from '../lib/format';
-import { backupApi, mlApi } from '../services/endpoints';
-import { pushPlatform, pushService } from '../services/push';
-import { API_BASE_URL } from '../config';
-import { colors, space, styles, type } from '../theme';
+import { mlApi } from '../services/endpoints';
+import { pushService } from '../services/push';
+import { colors, styles, type } from '../theme';
 
 export default function SettingsScreen() {
   const { config, user, signOut } = useSession();
   const ml = useAsync(() => mlApi.status(), []);
-  const backups = useAsync(() => backupApi.list(), []);
   const [pushState, setPushState] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -60,7 +58,7 @@ export default function SettingsScreen() {
 
   return (
     <Screen>
-      <Text style={type.title}>Settings</Text>
+      <ScreenHeader title="Settings" />
 
       <SectionTitle>Session</SectionTitle>
       <Card>
@@ -113,36 +111,6 @@ export default function SettingsScreen() {
         </Card>
       ) : null}
 
-      <SectionTitle>Backups</SectionTitle>
-      {backups.initial ? <Spinner label="Loading backups" /> : null}
-      {backups.data ? (
-        <Card>
-          <View style={styles.row}>
-            <Text style={[type.body, styles.flex]}>
-              {backups.data.provider ?? 'No provider configured'}
-            </Text>
-            <StatusPill
-              label={backups.data.configured ? 'Configured' : 'Not configured'}
-              color={backups.data.configured ? colors.positive : colors.warning}
-            />
-          </View>
-          <Text style={type.small}>{backups.data.message}</Text>
-          {backups.data.items.length > 0 ? (
-            backups.data.items.slice(0, 5).map((backup) => (
-              <View key={backup.id} style={{ paddingTop: space.xs, gap: 2 }}>
-                <Text style={type.small}>
-                  {backup.provider} · {backup.status} · {backup.record_count ?? 0} records
-                </Text>
-                <Text style={[type.small, styles.meta]}>
-                  {backup.completed_at ? formatDateTime(backup.completed_at) : 'not completed'}
-                  {backup.error_message ? ` · ${backup.error_message}` : ''}
-                </Text>
-              </View>
-            ))
-          ) : null}
-        </Card>
-      ) : null}
-
       <SectionTitle>Notifications</SectionTitle>
       <Card>
         <Text style={type.small}>
@@ -157,13 +125,6 @@ export default function SettingsScreen() {
           onPress={() => { void enablePush(); }}
           loading={busy}
         />
-      </Card>
-
-      <SectionTitle>About</SectionTitle>
-      <Card>
-        <LabeledValue label="API base URL" value={API_BASE_URL} />
-        <LabeledValue label="Platform" value={Platform.OS} />
-        <LabeledValue label="Push platform" value={pushPlatform} />
       </Card>
 
       <Button label="Sign out" variant="danger" onPress={() => { void signOut(); }} />

@@ -28,7 +28,11 @@ export default function AssistantPage() {
   const [message, setMessage] = useState('')
   const [history, setHistory] = useState<Message[]>([])
   const [asking, setAsking] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{
+    message: string
+    question: string
+    history: Message[]
+  } | null>(null)
 
   const send = async (text: string, base?: Message[]) => {
     const trimmed = text.trim()
@@ -61,7 +65,11 @@ export default function AssistantPage() {
         },
       ])
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'The assistant could not answer.')
+      setError({
+        message: cause instanceof Error ? cause.message : 'The assistant could not answer.',
+        question: trimmed,
+        history: prior,
+      })
     } finally {
       setAsking(false)
     }
@@ -137,7 +145,19 @@ export default function AssistantPage() {
         )}
 
         <form onSubmit={submit} className="space-y-3">
-          {error && <Alert tone="error">{error}</Alert>}
+          {error && (
+            <div className="space-y-2">
+              <Alert tone="error">{error.message}</Alert>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={asking}
+                onClick={() => void send(error.question, error.history)}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           <Field label="Your question" htmlFor="assistant-message">
             <TextInput
               id="assistant-message"
@@ -150,6 +170,20 @@ export default function AssistantPage() {
             Send
           </Button>
         </form>
+
+        {history.length > 0 && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={asking}
+            onClick={() => {
+              setHistory([])
+              setError(null)
+            }}
+          >
+            Clear conversation
+          </Button>
+        )}
 
         {(config.data?.suggestions.length ?? 0) > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">

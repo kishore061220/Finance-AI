@@ -73,8 +73,9 @@ full list. The ones that matter first:
 | `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | Database connection. |
 | `FIREBASE_PROJECT_ID` | Enables Firebase token verification. |
 | `FIREBASE_CREDENTIALS_PATH` / `FIREBASE_CREDENTIALS_JSON` | Service-account credentials, inline or by path. |
-| `GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_DRIVE_CREDENTIALS_PATH` | Remote backup targets. Unset means local backups only. |
-| `ASSISTANT_PROVIDER`, `ASSISTANT_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_BASE_URL` | Remote assistant. Defaults to the built-in provider. |
+| `FIREBASE_STORAGE_BUCKET` | Optional Firebase backup bucket; defaults to `<FIREBASE_PROJECT_ID>.firebasestorage.app`. Set explicitly for legacy `.appspot.com` or non-default buckets. |
+| `GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_DRIVE_CREDENTIALS_PATH` | Other remote backup targets. Unset means those providers are unavailable. |
+| `ASSISTANT_PROVIDER`, `ASSISTANT_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_BASE_URL` | Remote assistant. Defaults to the built-in provider. `ASSISTANT_PROVIDER=gemini` uses Google's native `generateContent` API with one request and an 8-second timeout; model availability depends on the configured API key. |
 
 ## Authentication model
 

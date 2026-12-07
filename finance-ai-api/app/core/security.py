@@ -88,25 +88,49 @@ class FirebaseTokenVerifier(TokenVerifier):
         from firebase_admin import credentials
 
         if not firebase_admin._apps:  # pragma: no cover - process singleton
-            if settings.firebase_credentials_json:
-                options = json.loads(settings.firebase_credentials_json)
-                cred = credentials.Certificate(options)
-            elif settings.firebase_credentials_path and settings.firebase_credentials_path.exists():
-                cred = credentials.Certificate(str(settings.firebase_credentials_path))
-            else:  # pragma: no cover - ADC
-                cred = credentials.ApplicationDefault()
-            firebase_admin.initialize_app(cred, {"projectId": settings.firebase_project_id})
+            credential_project_id: Optional[str] = None
+            try:
+                if settings.firebase_credentials_json:
+                    options = json.loads(settings.firebase_credentials_json)
+                    credential_project_id = options.get("project_id")
+                    cred = credentials.Certificate(options)
+                elif settings.firebase_credentials_path and settings.firebase_credentials_path.exists():
+                    with settings.firebase_credentials_path.open("r", encoding="utf-8") as credential_file:
+                        options = json.load(credential_file)
+                    credential_project_id = options.get("project_id")
+                    cred = credentials.Certificate(options)
+                else:  # pragma: no cover - ADC
+                    cred = credentials.ApplicationDefault()
+
+                if (
+                    settings.firebase_project_id
+                    and credential_project_id
+                    and settings.firebase_project_id != credential_project_id
+                ):
+                    raise RuntimeError("Firebase service-account project ID does not match FIREBASE_PROJECT_ID")
+
+                firebase_admin.initialize_app(
+                    cred,
+                    {"projectId": settings.firebase_project_id or credential_project_id},
+                )
+            except Exception as exc:
+                logger.error("Firebase Admin initialization failed: %s", exc)
+                raise RuntimeError("Firebase Admin initialization failed") from exc
 
     def verify(self, token: str) -> VerifiedIdentity:
         from firebase_admin import auth as fb_auth
 
         try:
-            decoded = fb_auth.verify_id_token(token, app=None, check_revoked=False)
+            decoded = fb_auth.verify_id_token(token, app=None, check_revoked=True)
         except Exception as exc:
-            raise TokenVerificationError(f"Firebase token rejected: {exc}") from exc
+            raise TokenVerificationError("Firebase token rejected") from exc
+
+        subject = str(decoded.get("uid") or decoded.get("sub") or "")
+        if not subject:
+            raise TokenVerificationError("Firebase token contains no UID")
 
         return VerifiedIdentity(
-            subject=str(decoded.get("uid") or decoded.get("sub") or ""),
+            subject=subject,
             email=decoded.get("email"),
             email_verified=bool(decoded.get("email_verified", False)),
             display_name=decoded.get("name"),

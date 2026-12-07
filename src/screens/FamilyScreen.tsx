@@ -23,6 +23,7 @@ import {
   Field,
   Input,
   Screen,
+  ScreenHeader,
   Spinner,
   StatusPill,
 } from '../components/ui';
@@ -85,13 +86,13 @@ export default function FamilyScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
       }
     >
-      <Text style={type.title}>Family</Text>
-      <Text style={type.small}>
-        Share a view of household money with the people you trust.
-      </Text>
+      <ScreenHeader
+        title="Family"
+        subtitle="Share a view of household money with the people you trust."
+      />
 
       <Button
         label={createOpen ? 'Cancel new group' : 'New group'}

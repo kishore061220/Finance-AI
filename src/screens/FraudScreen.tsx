@@ -21,6 +21,7 @@ import {
   EmptyState,
   ErrorState,
   Screen,
+  ScreenHeader,
   Spinner,
   StatusPill,
 } from '../components/ui';
@@ -33,6 +34,7 @@ import { colors, riskColor, space, styles, type } from '../theme';
 export default function FraudScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const list = useAsync(() => fraudApi.alerts({ include_dismissed: showDismissed }), [
     showDismissed,
@@ -45,11 +47,20 @@ export default function FraudScreen() {
   }, [list]);
 
   const act = useCallback(
-    (alert: FraudAlert, action: 'read' | 'dismiss') => {
-      const call = action === 'read' ? fraudApi.markRead(alert.id) : fraudApi.dismiss(alert.id);
-      void call
-        .then(() => list.reload())
-        .catch(() => list.reload());
+    async (alert: FraudAlert, action: 'read' | 'dismiss') => {
+      setActionError(null);
+      try {
+        if (action === 'read') {
+          await fraudApi.markRead(alert.id);
+        } else {
+          await fraudApi.dismiss(alert.id);
+        }
+        list.reload();
+      } catch (cause) {
+        setActionError(
+          cause instanceof Error ? cause.message : 'Could not update this alert.',
+        );
+      }
     },
     [list],
   );
@@ -59,20 +70,20 @@ export default function FraudScreen() {
   return (
     <Screen
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
       }
     >
-      <Text style={type.title}>Fraud alerts</Text>
-      <Text style={type.small}>
-        Flagged by the rule engine and, when a model is loaded, by the classifier. An
-        empty list means nothing was flagged - not that nothing happened.
-      </Text>
+      <ScreenHeader
+        title="Fraud alerts"
+        subtitle="Flagged by the rule engine and, when loaded, the classifier. An empty list is not an all-clear."
+      />
 
       {data && data.unread > 0 ? (
         <AlertBanner tone="info">
           {data.unread} unread alert{data.unread === 1 ? '' : 's'}.
         </AlertBanner>
       ) : null}
+      {actionError ? <ErrorState message={actionError} showRetry={false} /> : null}
 
       <Button
         label={showDismissed ? 'Hide dismissed' : 'Show dismissed'}

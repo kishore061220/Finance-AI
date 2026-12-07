@@ -9,5 +9,6 @@ xgboost==3.4.1
 # Test tooling.
 pytest==9.1.1
 
-# Needed for the parquet paths exercised in test_dataset.py.
-pyarrow==23.0.1
+# Parquet engines exercised in test_dataset.py. FastParquet is the supported
+# fallback on this Windows/Python 3.13 environment.
+fastparquet==2026.9.0

@@ -8,7 +8,7 @@
  * - a hard request error surfaces to the user.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AxiosError } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -301,17 +301,56 @@ describe('AssistantPage', () => {
     expect(screen.queryByRole('button', { name: /^retry$/i })).not.toBeInTheDocument()
   })
 
-  it('surfaces a hard request error', async () => {
+  it('clears the conversation', async () => {
+    installApi({
+      '/api/assistant/config': ASSISTANT_CONFIG,
+      '/api/assistant': {
+        reply: 'A natural answer',
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        context_used: [],
+        suggestions: [],
+        fallback: false,
+        retryable: false,
+      } satisfies AssistantReply,
+    })
+    renderAssistant()
+    await openAssistant()
+
+    await userEvent.type(screen.getByLabelText(/your question/i), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: /send/i }))
+    expect(await screen.findByText('A natural answer')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /clear conversation/i }))
+
+    expect(screen.queryByText('A natural answer')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /clear conversation/i })).not.toBeInTheDocument()
+  })
+
+  it('surfaces a hard request error and lets the user retry it', async () => {
+    let asks = 0
     installApi({
       '/api/assistant/config': ASSISTANT_CONFIG,
       '/api/assistant': () => {
-        throw new AxiosError('boom', '500', undefined, undefined, {
-          status: 500,
-          statusText: 'Server Error',
-          data: { detail: 'assistant exploded' },
-          headers: {},
-          config: undefined as never,
-        })
+        asks += 1
+        if (asks === 1) {
+          throw new AxiosError('boom', '500', undefined, undefined, {
+            status: 500,
+            statusText: 'Server Error',
+            data: { detail: 'assistant exploded' },
+            headers: {},
+            config: undefined as never,
+          })
+        }
+        return {
+          reply: 'Recovered answer',
+          provider: 'gemini',
+          model: 'gemini-3.8-flash',
+          context_used: [],
+          suggestions: [],
+          fallback: false,
+          retryable: false,
+        } satisfies AssistantReply
       },
     })
     renderAssistant()
@@ -321,11 +360,11 @@ describe('AssistantPage', () => {
     await userEvent.click(screen.getByRole('button', { name: /send/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/assistant exploded/i)
-    // The request finished (no spinner) and a new question can be submitted.
+    // The request finished and the failed prompt can be retried without retyping.
     expect(screen.queryByText(/thinking/i)).not.toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText(/your question/i), 'Try again')
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /send/i })).not.toBeDisabled(),
-    )
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }))
+
+    expect(await screen.findByText('Recovered answer')).toBeInTheDocument()
+    expect(asks).toBe(2)
   })
 })

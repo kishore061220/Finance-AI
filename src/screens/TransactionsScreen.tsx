@@ -15,11 +15,22 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, EmptyState, ErrorState, Field, Input, Spinner, StatusPill } from '../components/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  ScreenHeader,
+  Spinner,
+  StatusPill,
+} from '../components/ui';
 import { useAsync, useDebounced } from '../hooks/useAsync';
 import {
   formatCurrency,
@@ -48,6 +59,56 @@ const CATEGORIES = [
   'Salary',
   'Other',
 ];
+
+const localStyles = StyleSheet.create({
+  transactionCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    gap: space.md,
+  },
+  transactionMain: {
+    gap: space.xs,
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+  transactionName: {
+    flex: 1,
+    fontWeight: '600',
+  },
+  transactionAmount: {
+    fontWeight: '700',
+  },
+  transactionIncome: {
+    color: colors.positive,
+  },
+  transactionExpense: {
+    color: colors.text,
+  },
+  filterChip: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  filterActive: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.amber,
+  },
+  filterInactive: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  filterLabelActive: {
+    color: colors.primary,
+  },
+  filterLabelInactive: {
+    color: colors.muted,
+  },
+});
 
 export default function TransactionsScreen() {
   const [page, setPage] = useState(1);
@@ -107,8 +168,11 @@ export default function TransactionsScreen() {
               void transactionApi
                 .remove(transaction.id)
                 .then(() => list.reload())
-                .catch(() => {
-                  RNAlert.alert('Could not delete', 'The transaction was not removed.');
+                .catch((cause) => {
+                  RNAlert.alert(
+                    'Could not delete',
+                    cause instanceof Error ? cause.message : 'The transaction was not removed.',
+                  );
                 });
             },
           },
@@ -141,12 +205,14 @@ export default function TransactionsScreen() {
   const pages = list.data?.pages ?? 1;
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <View style={{ padding: space.lg, gap: space.md }}>
-        <View style={styles.row}>
-          <Text style={type.title}>Transactions</Text>
-          <Button label="Add" onPress={() => setComposing(true)} style={styles.headerButton} />
-        </View>
+        <ScreenHeader
+          title="Transactions"
+          right={
+            <Button label="Add" onPress={() => setComposing(true)} style={styles.headerButton} />
+          }
+        />
 
         <Input
           placeholder="Search merchant or description"
@@ -256,7 +322,7 @@ export default function TransactionsScreen() {
           ) : null}
         </>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -272,52 +338,62 @@ function TransactionRow({
   const isIncome = transaction.transaction_type === 'income';
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${transaction.merchant ?? transaction.category}, ${formatCurrency(transaction.amount)}`}
-      onLongPress={onDelete}
-      onPress={onEdit}
-      style={({ pressed }) => [
-        {
-          backgroundColor: colors.surface,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: colors.border,
-          padding: space.lg,
-          gap: space.xs,
-        },
-        pressed && { opacity: 0.8 },
-      ]}
-    >
-      <View style={styles.row}>
-        <Text style={[type.body, { flex: 1, fontWeight: '600' }]} numberOfLines={1}>
-          {transaction.merchant ?? transaction.category}
-        </Text>
-        <Text
-          style={[
-            type.body,
-            { fontWeight: '700', color: isIncome ? colors.positive : colors.text },
-          ]}
-        >
-          {isIncome ? '+' : '−'}
-          {formatCurrency(transaction.amount)}
-        </Text>
-      </View>
+    <View style={localStyles.transactionCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${transaction.merchant ?? transaction.category}, ${formatCurrency(transaction.amount)}`}
+        accessibilityHint="Opens this transaction for editing"
+        onPress={onEdit}
+        style={({ pressed }) => [
+          localStyles.transactionMain,
+          pressed && localStyles.pressed,
+        ]}
+      >
+        <View style={styles.row}>
+          <Text style={[type.body, localStyles.transactionName]} numberOfLines={1}>
+            {transaction.merchant ?? transaction.category}
+          </Text>
+          <Text
+            style={[
+              type.body,
+              localStyles.transactionAmount,
+              isIncome ? localStyles.transactionIncome : localStyles.transactionExpense,
+            ]}
+          >
+            {isIncome ? '+' : '−'}
+            {formatCurrency(transaction.amount)}
+          </Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={type.small}>
+            {transaction.category} · {formatDate(transaction.transaction_date)}
+          </Text>
+          {transaction.is_flagged ? <StatusPill label="Flagged" color={colors.danger} /> : null}
+        </View>
+
+        {transaction.emi_type ? (
+          <Text style={[type.small, { color: colors.warningText }]}>
+            EMI · {transaction.emi_type}
+          </Text>
+        ) : null}
+      </Pressable>
 
       <View style={styles.row}>
-        <Text style={type.small}>
-          {transaction.category} · {formatDate(transaction.transaction_date)}
-        </Text>
-        {transaction.is_flagged ? <StatusPill label="Flagged" color={colors.danger} /> : null}
+        <Button
+          label="Edit"
+          variant="secondary"
+          onPress={onEdit}
+          style={styles.flexShortButton}
+        />
+        <Button
+          label="Delete"
+          variant="secondary"
+          onPress={onDelete}
+          style={styles.flexShortButton}
+        />
       </View>
-
-      {transaction.emi_type ? (
-        <Text style={[type.small, { color: colors.warning }]}>EMI · {transaction.emi_type}</Text>
-      ) : null}
-
-      {/* Long-press to delete is not discoverable, so it is stated. */}
-      <Text style={[type.small, styles.meta]}>Tap to edit · hold to delete</Text>
-    </Pressable>
+    </View>
   );
 }
 
@@ -336,16 +412,11 @@ function FilterChip({
       accessibilityState={{ selected: active }}
       accessibilityLabel={label}
       onPress={onPress}
-      style={{
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radius.pill,
-        backgroundColor: active ? colors.accentSoft : colors.surface,
-        borderWidth: 1,
-        borderColor: active ? colors.accent : colors.border,
-      }}
+      style={[localStyles.filterChip, active ? localStyles.filterActive : localStyles.filterInactive]}
     >
-      <Text style={[type.small, { color: active ? colors.accent : colors.muted }]}>{label}</Text>
+      <Text style={[type.small, active ? localStyles.filterLabelActive : localStyles.filterLabelInactive]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -443,22 +514,32 @@ export function TransactionForm({
   const dateInvalid = !isValidIsoDate(date);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
-    >
-      <ScrollView
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
         style={styles.screen}
-        contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       >
-      <View style={styles.row}>
-        <Text style={type.title}>{transaction ? 'Edit' : 'Add transaction'}</Text>
-        <Button label="Cancel" variant="secondary" onPress={onClose} style={styles.headerButton} />
-      </View>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={{
+            padding: space.lg,
+            gap: space.lg,
+            paddingBottom: space.xxl * 2,
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        >
+          <View style={styles.row}>
+            <Text style={[type.title, styles.flex]}>{transaction ? 'Edit' : 'Add transaction'}</Text>
+            <Button
+              label="Cancel"
+              variant="secondary"
+              onPress={onClose}
+              style={styles.headerButton}
+            />
+          </View>
 
       {error ? <ErrorState message={error} showRetry={false} /> : null}
 
@@ -551,8 +632,9 @@ export function TransactionForm({
         loading={saving}
         disabled={saving || amountInvalid || category.trim() === '' || dateInvalid}
       />
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

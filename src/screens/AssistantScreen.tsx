@@ -28,6 +28,18 @@ import { assistantApi } from '../services/endpoints';
 import type { AssistantMessage } from '../types';
 import { colors, radius, styles, type } from '../theme';
 
+interface ChatMessage extends AssistantMessage {
+  id: number;
+  provider?: string;
+  model?: string | null;
+  context_used?: string[];
+  suggestions?: string[];
+  fallback?: boolean;
+  retryable?: boolean;
+  error?: string | null;
+  retry_after_seconds?: number | null;
+}
+
 /** Chat bubbles. The tail corner is flattened on the side the speaker sits. */
 const bubble = StyleSheet.create({
   base: { maxWidth: '90%' },
@@ -46,47 +58,81 @@ const bubble = StyleSheet.create({
 });
 
 export default function AssistantScreen() {
-  const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastMeta, setLastMeta] = useState<string | null>(null);
-
-  // Monotonic key, so a message is never identified by its position in the list.
+  const [requestError, setRequestError] = useState<{
+    message: string;
+    question: string;
+    history: ChatMessage[];
+  } | null>(null);
   const nextKey = useRef(0);
-  const keys = useRef<number[]>([]);
+  const busyRef = useRef(false);
 
   const config = useAsync(() => assistantApi.config(), []);
 
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, prior: ChatMessage[] = messages) => {
       const trimmed = question.trim();
-      if (!trimmed || busy) return;
+      if (!trimmed || busyRef.current) return;
 
-      const history = messages.slice();
-      setMessages((current) => [...current, { role: 'user', content: trimmed }]);
-      keys.current.push((nextKey.current += 1));
+      const history: AssistantMessage[] = prior
+        .slice(-10)
+        .map(({ role, content }) => ({ role, content }));
+      const userMessage: ChatMessage = {
+        id: nextKey.current++,
+        role: 'user',
+        content: trimmed,
+      };
+      setMessages([...prior, userMessage]);
       setDraft('');
+      busyRef.current = true;
       setBusy(true);
-      setError(null);
+      setRequestError(null);
 
       try {
         const response = await assistantApi.ask({ message: trimmed, history });
-        setMessages((current) => [...current, { role: 'assistant', content: response.reply }]);
-        keys.current.push((nextKey.current += 1));
-        setLastMeta(
-          response.fallback
-            ? `${response.provider} · built-in fallback`
-            : `${response.provider}${response.model ? ` · ${response.model}` : ''}`,
-        );
+        const assistantMessage: ChatMessage = {
+          id: nextKey.current++,
+          role: 'assistant',
+          content: response.reply,
+          provider: response.provider,
+          model: response.model,
+          context_used: response.context_used,
+          suggestions: response.suggestions,
+          fallback: response.fallback,
+          retryable: response.retryable,
+          error: response.error,
+          retry_after_seconds: response.retry_after_seconds,
+        };
+        setMessages((current) => [...current, assistantMessage]);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'The assistant could not answer.');
+        setRequestError({
+          message: cause instanceof Error ? cause.message : 'The assistant could not answer.',
+          question: trimmed,
+          history: prior,
+        });
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
-    [messages, busy],
+    [messages],
   );
+
+  const retryResponse = (assistantId: number) => {
+    const replyIndex = messages.findIndex((message) => message.id === assistantId);
+    const questionIndex = replyIndex - 1;
+    if (replyIndex < 1 || messages[questionIndex]?.role !== 'user') return;
+
+    const prior = messages.slice(0, questionIndex);
+    void ask(messages[questionIndex].content, prior);
+  };
+
+  const visibleSuggestions =
+    [...messages].reverse().find((message) => message.role === 'assistant')?.suggestions ??
+    config.data?.suggestions ??
+    [];
 
   return (
     <Screen>
@@ -103,13 +149,14 @@ export default function AssistantScreen() {
 
       {config.data ? <Text style={type.small}>{config.data.message}</Text> : null}
 
-      {config.data && config.data.suggestions.length > 0 ? (
+      {visibleSuggestions.length > 0 ? (
         <View style={[styles.row, styles.chipRow]}>
-          {config.data.suggestions.slice(0, 6).map((suggestion) => (
+          {visibleSuggestions.slice(0, 6).map((suggestion) => (
             <Button
               key={suggestion}
               label={suggestion}
               variant="secondary"
+              disabled={busy}
               onPress={() => { void ask(suggestion); }}
               style={styles.smallButton}
             />
@@ -117,9 +164,9 @@ export default function AssistantScreen() {
         </View>
       ) : null}
 
-      {messages.map((message, index) => (
+      {messages.map((message) => (
         <View
-          key={keys.current[index] ?? index}
+          key={message.id}
           style={[
             styles.card,
             bubble.base,
@@ -127,14 +174,45 @@ export default function AssistantScreen() {
           ]}
         >
           <Text style={type.body}>{message.content}</Text>
+          {message.role === 'assistant' ? (
+            <>
+              <Text style={[type.small, styles.meta]}>
+                {message.fallback
+                  ? `${message.provider ?? 'Assistant'} · built-in fallback${
+                      message.error ? ` · ${message.error}` : ''
+                    }`
+                  : `${message.provider ?? 'Assistant'}${message.model ? ` · ${message.model}` : ''}`}
+              </Text>
+              {message.retry_after_seconds && message.retry_after_seconds > 0 ? (
+                <Text style={[type.small, styles.meta]}>
+                  Retry expected in about {message.retry_after_seconds} seconds
+                </Text>
+              ) : null}
+              {message.context_used && message.context_used.length > 0 ? (
+                <Text style={[type.small, styles.meta]}>Based on your financial summary</Text>
+              ) : null}
+              {message.retryable ? (
+                <Button
+                  label="Retry"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => retryResponse(message.id)}
+                  style={styles.smallButton}
+                />
+              ) : null}
+            </>
+          ) : null}
         </View>
       ))}
 
-      {lastMeta ? <Text style={[type.small, styles.meta]}>{lastMeta}</Text> : null}
-
       {busy ? <Spinner label="Thinking" /> : null}
 
-      {error ? <ErrorState message={error} showRetry={false} /> : null}
+      {requestError ? (
+        <ErrorState
+          message={requestError.message}
+          onRetry={() => { void ask(requestError.question, requestError.history); }}
+        />
+      ) : null}
 
       <Card>
         <Field label="Your question">
@@ -161,10 +239,9 @@ export default function AssistantScreen() {
           variant="secondary"
           onPress={() => {
             setMessages([]);
-            keys.current = [];
-            setLastMeta(null);
-            setError(null);
+            setRequestError(null);
           }}
+          disabled={busy}
         />
       ) : null}
     </Screen>

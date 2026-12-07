@@ -1050,6 +1050,7 @@ class TestBackup:
         )
         monkeypatch.setattr(backup_service, "settings", derived)
         assert backup_service.provider_available("FIREBASE_STORAGE") is True
+        assert derived.firebase_storage_bucket_name == "my-proj.firebasestorage.app"
 
         explicit = config_module.Settings(
             firebase_credentials_json='{"type":"service_account"}',
@@ -1058,6 +1059,7 @@ class TestBackup:
         )
         monkeypatch.setattr(backup_service, "settings", explicit)
         assert backup_service.provider_available("FIREBASE_STORAGE") is True
+        assert explicit.firebase_storage_bucket_name == "my-bucket"
 
     def test_local_backup_succeeds_and_is_verifiable(self, client, auth):
         client.post("/api/transactions", headers=auth, json=tx_payload())

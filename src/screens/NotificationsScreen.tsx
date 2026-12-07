@@ -8,6 +8,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   EmptyState,
   ErrorState,
   Screen,
+  ScreenHeader,
   Spinner,
   StatusPill,
 } from '../components/ui';
@@ -27,6 +29,8 @@ import { colors, space, styles, type } from '../theme';
 export default function NotificationsScreen() {
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const list = useAsync(() => notificationApi.list(page, 25), [page]);
   const items = list.data?.items ?? [];
@@ -38,16 +42,17 @@ export default function NotificationsScreen() {
   }, [list]);
 
   const markRead = useCallback(
-    (notification: NotificationItem) => {
+    async (notification: NotificationItem) => {
       if (notification.is_read) return;
-      void notificationApi
-        .markRead(notification.id)
-        .then(() => list.reload())
-        .catch(() =>
-          // Left as unread rather than optimistically flipped: a wrong read receipt
-          // is worse than a slow one.
-          list.reload(),
+      setActionError(null);
+      try {
+        await notificationApi.markRead(notification.id);
+        list.reload();
+      } catch (cause) {
+        setActionError(
+          cause instanceof Error ? cause.message : 'Could not mark this notification as read.',
         );
+      }
     },
     [list],
   );
@@ -61,24 +66,37 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <View style={{ padding: space.lg, gap: space.md }}>
-        <View style={styles.row}>
-          <Text style={[type.title, styles.flex]}>Notifications</Text>
-          {list.data && list.data.unread > 0 ? (
-            <Button
-              label="Mark all read"
-              variant="secondary"
-              onPress={() => {
-                void notificationApi
-                  .markAllRead()
-                  .then(() => list.reload())
-                  .catch(() => list.reload());
-              }}
-              style={styles.headerButton}
-            />
-          ) : null}
-        </View>
+        <ScreenHeader
+          title="Notifications"
+          right={
+            list.data && list.data.unread > 0 ? (
+              <Button
+                label="Mark all read"
+                variant="secondary"
+                loading={markingAll}
+                onPress={() => {
+                  setMarkingAll(true);
+                  setActionError(null);
+                  void notificationApi
+                    .markAllRead()
+                    .then(() => list.reload())
+                    .catch((cause) => {
+                      setActionError(
+                        cause instanceof Error
+                          ? cause.message
+                          : 'Could not mark notifications as read.',
+                      );
+                    })
+                    .finally(() => setMarkingAll(false));
+                }}
+                style={styles.headerButton}
+              />
+            ) : null
+          }
+        />
+        {actionError ? <ErrorState message={actionError} showRetry={false} /> : null}
       </View>
 
       {list.error && !list.data ? (
@@ -96,7 +114,7 @@ export default function NotificationsScreen() {
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.sm }}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />
+            <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
           }
           ListEmptyComponent={
             <EmptyState
@@ -134,7 +152,7 @@ export default function NotificationsScreen() {
           />
         </View>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
